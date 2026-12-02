@@ -1,9 +1,45 @@
 import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import Margin
 
 final class DocumentServicesTests: XCTestCase {
+  @MainActor
+  func testExternalMonitorReportsReplacementAfterReattaching() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let original = folder.appendingPathComponent("Note.md")
+    let moved = folder.appendingPathComponent("Moved.md")
+    try Data("original".utf8).write(to: original)
+
+    let monitor = ExternalFileMonitor()
+    defer { monitor.stop() }
+    let reattached = expectation(description: "monitor reports the replacement")
+    var wroteReplacement = false
+    monitor.start(url: original) {
+      if wroteReplacement {
+        XCTAssertEqual(try? String(contentsOf: original, encoding: .utf8), "replacement")
+        reattached.fulfill()
+      } else {
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+        do {
+          try Data("replacement".utf8).write(to: original)
+        } catch {
+          XCTFail("Couldn’t write the replacement: \(error)")
+        }
+        wroteReplacement = true
+      }
+    }
+    XCTAssertEqual(monitor.state, .monitoring)
+    try FileManager.default.moveItem(at: original, to: moved)
+
+    await fulfillment(of: [reattached], timeout: 3)
+    XCTAssertEqual(monitor.state, .monitoring)
+  }
+
   @MainActor
   func testApplicationDelegateForwardsCustomRoutes() throws {
     let fileURL = URL(fileURLWithPath: "/tmp/Reader route.md")
@@ -40,6 +76,13 @@ final class DocumentServicesTests: XCTestCase {
       .workspace(WorkspaceAccessRequest(url: fileURL, bookmarkData: bookmarkData))
     )
     XCTAssertNil(MarginURLRoute(url: URL(string: "https://example.com")!))
+
+    readerComponents.host = "wiki"
+    readerComponents.queryItems?.append(.init(name: "source", value: "/tmp/Home.md"))
+    XCTAssertEqual(
+      MarginURLRoute(url: try XCTUnwrap(readerComponents.url)),
+      .wiki(source: URL(fileURLWithPath: "/tmp/Home.md"), target: fileURL)
+    )
   }
 
   func testMarkdownTextDecoderAcceptsUTF8AndUTF16() throws {
@@ -48,6 +91,82 @@ final class DocumentServicesTests: XCTestCase {
       try MarkdownTextDecoder.decode(try XCTUnwrap("Hello".data(using: .utf16))),
       "Hello"
     )
+  }
+
+  func testMarkdownTextDecoderDetectsBOMsAndBOMlessUTF16() throws {
+    var utf8WithBOM = Data([0xEF, 0xBB, 0xBF])
+    utf8WithBOM.append(Data("# Hi".utf8))
+    let decodedUTF8 = try MarkdownTextDecoder.decodeDetailed(utf8WithBOM)
+    XCTAssertEqual(decodedUTF8.text, "# Hi")
+    XCTAssertEqual(decodedUTF8.encoding, .utf8)
+    XCTAssertTrue(decodedUTF8.hasBOM)
+
+    var utf16LEWithBOM = Data([0xFF, 0xFE])
+    utf16LEWithBOM.append(try XCTUnwrap("# Hi".data(using: .utf16LittleEndian)))
+    let decodedLE = try MarkdownTextDecoder.decodeDetailed(utf16LEWithBOM)
+    XCTAssertEqual(decodedLE.text, "# Hi")
+    XCTAssertEqual(decodedLE.encoding, .utf16LittleEndian)
+    XCTAssertTrue(decodedLE.hasBOM)
+
+    var utf16BEWithBOM = Data([0xFE, 0xFF])
+    utf16BEWithBOM.append(try XCTUnwrap("# Hi".data(using: .utf16BigEndian)))
+    let decodedBE = try MarkdownTextDecoder.decodeDetailed(utf16BEWithBOM)
+    XCTAssertEqual(decodedBE.text, "# Hi")
+    XCTAssertEqual(decodedBE.encoding, .utf16BigEndian)
+    XCTAssertTrue(decodedBE.hasBOM)
+
+    let bomlessLE = try XCTUnwrap("# Heading\nSome text here.".data(using: .utf16LittleEndian))
+    let decodedBomlessLE = try MarkdownTextDecoder.decodeDetailed(bomlessLE)
+    XCTAssertEqual(decodedBomlessLE.text, "# Heading\nSome text here.")
+    XCTAssertEqual(decodedBomlessLE.encoding, .utf16LittleEndian)
+    XCTAssertFalse(decodedBomlessLE.hasBOM)
+
+    let bomlessBE = try XCTUnwrap("# Heading\nSome text here.".data(using: .utf16BigEndian))
+    let decodedBomlessBE = try MarkdownTextDecoder.decodeDetailed(bomlessBE)
+    XCTAssertEqual(decodedBomlessBE.text, "# Heading\nSome text here.")
+    XCTAssertEqual(decodedBomlessBE.encoding, .utf16BigEndian)
+    XCTAssertFalse(decodedBomlessBE.hasBOM)
+  }
+
+  func testDocumentRoundTripPreservesEncodingAndBOM() throws {
+    var source = Data([0xFF, 0xFE])
+    source.append(try XCTUnwrap("# Café".data(using: .utf16LittleEndian)))
+
+    let decoded = try MarkdownTextDecoder.decodeDetailed(source)
+    XCTAssertEqual(decoded.text, "# Café")
+    XCTAssertEqual(decoded.encoding, .utf16LittleEndian)
+    XCTAssertTrue(decoded.hasBOM)
+
+    var edited = MarkdownDocument(text: decoded.text + "\n\nNew paragraph.")
+    edited.encoding = decoded.encoding
+    edited.hasBOM = decoded.hasBOM
+    let written = try edited.fileData()
+
+    XCTAssertEqual(
+      Array(written.prefix(2)),
+      [0xFF, 0xFE],
+      "Save should restore the UTF-16LE byte order mark"
+    )
+    XCTAssertEqual(
+      try MarkdownTextDecoder.decode(written),
+      "# Café\n\nNew paragraph."
+    )
+  }
+
+  func testDocumentRoundTripPreservesUTF8BOM() throws {
+    var source = Data([0xEF, 0xBB, 0xBF])
+    source.append(Data("# Hi".utf8))
+
+    let decoded = try MarkdownTextDecoder.decodeDetailed(source)
+    XCTAssertEqual(decoded.encoding, .utf8)
+    XCTAssertTrue(decoded.hasBOM)
+
+    var document = MarkdownDocument(text: decoded.text)
+    document.encoding = decoded.encoding
+    document.hasBOM = decoded.hasBOM
+    let written = try document.fileData()
+    XCTAssertEqual(Array(written.prefix(3)), [0xEF, 0xBB, 0xBF])
+    XCTAssertEqual(Data(written.suffix(4)), Data("# Hi".utf8))
   }
 
   func testExternalChangeDecisionReloadsOnlyWithoutLocalEdits() {

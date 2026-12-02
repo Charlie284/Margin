@@ -14,6 +14,7 @@ struct DocumentView: View {
   @State private var quickOpenVisible = false
   @State private var workspaceSearchVisible = false
   @State private var requestedScrollID: String?
+  @State private var requestedEditorAction: Selector?
   @State private var openDocumentError: String?
   @State private var externalConflictContent: String?
   @State private var lastKnownDiskContent = ""
@@ -113,9 +114,6 @@ struct DocumentView: View {
     .task(id: document.text) { await updateParsedDocument() }
     .task(id: fileURL) { startExternalFileMonitoring() }
     .task(id: fileURL) { supportingFileAccess.restore(for: fileURL) }
-    .onChange(of: externalFileMonitor.state) { _, state in
-      if case .failed(let message) = state { openDocumentError = message }
-    }
     .onReceive(NotificationCenter.default.publisher(for: .marginURLRoute)) { notification in
       guard let route = notification.object as? MarginURLRoute else { return }
       apply(route)
@@ -140,6 +138,7 @@ struct DocumentView: View {
     .alert("File Changed on Disk", isPresented: externalConflictIsPresented) {
       Button("Reload from Disk", role: .destructive) { reloadExternalContent() }
       Button("Keep My Changes") { keepLocalContent() }
+      Button("Decide Later", role: .cancel) { deferExternalConflict() }
     } message: {
       Text(
         "This document changed in another app while Margin had local edits. Choose which version to keep."
@@ -182,6 +181,11 @@ struct DocumentView: View {
       if fileURL?.standardizedFileURL == url.standardizedFileURL { mode = .read }
     case .workspace(let request):
       workspace.open(request)
+    case .wiki(let source, let target):
+      guard source == fileURL?.standardizedFileURL,
+        let file = workspace.files.first(where: { $0.id == target.path })
+      else { return }
+      openWorkspaceFile(file)
     }
   }
 
@@ -209,6 +213,7 @@ struct DocumentView: View {
 
         MarkdownEditor(
           text: $document.text,
+          requestedAction: $requestedEditorAction,
           isEditable: isEditable,
           baseURL: fileURL?.deletingLastPathComponent()
         )
@@ -236,6 +241,24 @@ struct DocumentView: View {
       requestedScrollID: requestedScrollID,
       isEditable: isEditable
     )
+    .environment(\.workspaceWikiLink) { destination in
+      guard let fileURL,
+        let target = workspace.index.wikiTarget(destination, from: fileURL)
+      else { return nil }
+      var link = URLComponents()
+      link.scheme = "margin"
+      link.host = "wiki"
+      link.queryItems = [
+        .init(name: "path", value: target.id),
+        .init(name: "source", value: fileURL.standardizedFileURL.path),
+      ]
+      return link.url
+    }
+    .environment(\.openURL, OpenURLAction { url in
+      guard let route = MarginURLRoute(url: url), case .wiki = route else { return .systemAction }
+      apply(route)
+      return .handled
+    })
   }
 
   @ToolbarContentBuilder
@@ -308,10 +331,10 @@ struct DocumentView: View {
       exportPDF: { exportDocument(.pdf) },
       exportHTML: { exportDocument(.html) },
       copyHTML: copyRenderedHTML,
-      formatBold: { sendTextAction(#selector(MarginTextView.marginToggleBold(_:))) },
-      formatItalic: { sendTextAction(#selector(MarginTextView.marginToggleItalic(_:))) },
-      formatInlineCode: { sendTextAction(#selector(MarginTextView.marginToggleInlineCode(_:))) },
-      insertLink: { sendTextAction(#selector(MarginTextView.marginInsertLink(_:))) }
+      formatBold: { formatEditor(#selector(MarginTextView.marginToggleBold(_:))) },
+      formatItalic: { formatEditor(#selector(MarginTextView.marginToggleItalic(_:))) },
+      formatInlineCode: { formatEditor(#selector(MarginTextView.marginToggleInlineCode(_:))) },
+      insertLink: { formatEditor(#selector(MarginTextView.marginInsertLink(_:))) }
     )
   }
 
@@ -330,8 +353,10 @@ struct DocumentView: View {
         exportPDF: { exportDocument(.pdf) },
         exportHTML: { exportDocument(.html) },
         copyHTML: copyRenderedHTML,
-        formatBold: { focusEditorAndSend(#selector(MarginTextView.marginToggleBold(_:))) },
-        formatItalic: { focusEditorAndSend(#selector(MarginTextView.marginToggleItalic(_:))) }
+        formatBold: { formatEditor(#selector(MarginTextView.marginToggleBold(_:))) },
+        formatItalic: { formatEditor(#selector(MarginTextView.marginToggleItalic(_:))) },
+        formatInlineCode: { formatEditor(#selector(MarginTextView.marginToggleInlineCode(_:))) },
+        insertLink: { formatEditor(#selector(MarginTextView.marginInsertLink(_:))) }
       )
     )
   }
@@ -391,13 +416,12 @@ struct DocumentView: View {
   }
 
   private func navigateToLine(_ line: Int) {
-    let lines = document.text.components(separatedBy: "\n")
-    let boundedLine = min(max(1, line), max(1, lines.count))
-    let prefix = lines.prefix(boundedLine - 1).joined(separator: "\n")
-    let location = (prefix as NSString).length + (boundedLine > 1 ? 1 : 0)
+    let lines = MarkdownSourceLine.split(document.text)
+    guard !lines.isEmpty else { return }
+    let location = lines[min(max(1, line), lines.count) - 1].range.location
     guard
       let block = parsedDocument.blocks.first(where: {
-        location >= $0.sourceRange.location && location <= NSMaxRange($0.sourceRange)
+        location <= NSMaxRange($0.sourceRange)
       })
     else { return }
     mode = .read
@@ -489,12 +513,17 @@ struct DocumentView: View {
         case .unchanged:
           lastKnownDiskContent = diskContent
         case .reloadFromDisk:
-          document.text = diskContent
           lastKnownDiskContent = diskContent
+          revertDocumentToDisk(fallback: diskContent)
           workspace.refresh()
         case .conflict:
           externalConflictContent = diskContent
         }
+      } catch let error as NSError
+        where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
+      {
+        // The file was deleted or moved. The monitor retries and re-inspects
+        // when it reappears; the in-memory copy stays untouched.
       } catch {
         openDocumentError =
           "Margin couldn’t read an external file change: \(error.localizedDescription)"
@@ -502,32 +531,74 @@ struct DocumentView: View {
     }
   }
 
+  private var nsDocument: NSDocument? {
+    guard let fileURL else { return nil }
+    let standard = fileURL.standardizedFileURL
+    return NSDocumentController.shared.documents.first {
+      $0.fileURL?.standardizedFileURL == standard
+    }
+  }
+
+  private func revertDocumentToDisk(fallback content: String) {
+    guard let fileURL, let document = nsDocument else {
+      self.document.text = content
+      return
+    }
+    do {
+      try document.revert(
+        toContentsOf: fileURL,
+        ofType: document.fileType ?? UTType.marginMarkdown.identifier
+      )
+    } catch {
+      self.document.text = content
+    }
+  }
+
+  private func saveOverExternalChange() {
+    guard let fileURL, let document = nsDocument else { return }
+    if let modified = try? fileURL.resourceValues(forKeys: [.contentModificationDateKey])
+      .contentModificationDate
+    {
+      document.fileModificationDate = modified
+    }
+    document.save(
+      to: fileURL,
+      ofType: document.fileType ?? UTType.marginMarkdown.identifier,
+      for: .saveOperation
+    ) { error in
+      if let error {
+        openDocumentError = "Margin couldn’t save your changes: \(error.localizedDescription)"
+      } else {
+        workspace.refresh()
+      }
+    }
+  }
+
   private func reloadExternalContent() {
     guard let externalConflictContent else { return }
-    document.text = externalConflictContent
     lastKnownDiskContent = externalConflictContent
     self.externalConflictContent = nil
+    revertDocumentToDisk(fallback: externalConflictContent)
     workspace.refresh()
   }
 
   private func keepLocalContent() {
-    if let externalConflictContent {
-      lastKnownDiskContent = externalConflictContent
-    }
-    externalConflictContent = nil
+    guard let externalConflictContent else { return }
+    lastKnownDiskContent = externalConflictContent
+    self.externalConflictContent = nil
+    saveOverExternalChange()
   }
 
-  private func sendTextAction(_ selector: Selector) {
-    guard isEditable, mode == .write || mode == .split,
-      let editor = NSApp.keyWindow?.firstResponder as? MarginTextView
-    else { return }
-    NSApp.sendAction(selector, to: editor, from: nil)
+  private func deferExternalConflict() {
+    guard let externalConflictContent else { return }
+    lastKnownDiskContent = externalConflictContent
+    self.externalConflictContent = nil
   }
 
-  private func focusEditorAndSend(_ selector: Selector) {
+  private func formatEditor(_ selector: Selector) {
     guard isEditable else { return }
     if mode == .read { mode = .write }
-    DispatchQueue.main.async { sendTextAction(selector) }
+    requestedEditorAction = selector
   }
 
   private var openDocumentErrorIsPresented: Binding<Bool> {

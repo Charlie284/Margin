@@ -68,7 +68,9 @@ struct WorkspacePanel: View {
       .shadow(color: .black.opacity(0.25), radius: 28, y: 14)
       .padding(.top, 78)
     }
-    .onAppear { searchIsFocused = true }
+    .onAppear {
+      DispatchQueue.main.async { searchIsFocused = true }
+    }
     .onChange(of: query) { _, _ in selectedIndex = 0 }
     .task(id: query) { await updateContentSearch() }
     .onKeyPress(.downArrow) {

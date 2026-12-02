@@ -24,9 +24,10 @@ Quick Look, and export — all of which share the same parser.
 ## Inline
 
 Inline formatting inside paragraphs, list items, table cells, and headings is interpreted by
-Foundation's Markdown `AttributedString`: **bold**, *italic*, `code`, and links. Links open
-against the document's location, so relative links between files in a workspace resolve
-correctly — and `[[wiki-style links]]` work for navigation and the backlinks list.
+Foundation's Markdown `AttributedString`: **bold**, *italic*, `code`, and links. Relative links
+resolve against the document's location. In the reader, `[[Document Name]]` and
+`[[Document Name|custom label]]` open matching workspace documents. Wiki links also appear in
+the inspector's **Linked From** list.
 
 ## Deliberate limits
 

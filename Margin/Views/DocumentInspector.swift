@@ -21,6 +21,7 @@ struct DocumentInspector: View {
       Section("Statistics") {
         LabeledContent("Words", value: statistics.words.formatted())
         LabeledContent("Characters", value: statistics.characters.formatted())
+        LabeledContent("Lines", value: statistics.lines.formatted())
         LabeledContent(
           "Reading",
           value: statistics.readingMinutes == 0

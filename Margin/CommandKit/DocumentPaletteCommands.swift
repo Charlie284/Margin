@@ -15,6 +15,8 @@ enum DocumentPaletteCommands {
     let copyHTML: () -> Void
     let formatBold: () -> Void
     let formatItalic: () -> Void
+    let formatInlineCode: () -> Void
+    let insertLink: () -> Void
   }
 
   static func make(
@@ -133,6 +135,22 @@ enum DocumentPaletteCommands {
         shortcut: "⌘I",
         aliases: ["emphasis", "format"],
         action: actions.formatItalic
+      ),
+      PaletteCommand(
+        id: "format-inline-code",
+        title: "Inline Code",
+        symbol: "chevron.left.forwardslash.chevron.right",
+        shortcut: "⇧⌘`",
+        aliases: ["monospace", "format"],
+        action: actions.formatInlineCode
+      ),
+      PaletteCommand(
+        id: "format-link",
+        title: "Link",
+        symbol: "link",
+        shortcut: "⇧⌘K",
+        aliases: ["insert link", "hyperlink", "format"],
+        action: actions.insertLink
       ),
       PaletteCommand(
         id: "reveal-finder",

@@ -23,6 +23,7 @@ final class ExternalFileMonitor: ObservableObject {
 
   @Published private(set) var state: State = .stopped
   private var source: DispatchSourceFileSystemObject?
+  private var retryTask: Task<Void, Never>?
   private var monitoredURL: URL?
   private var changeHandler: (() -> Void)?
 
@@ -30,25 +31,34 @@ final class ExternalFileMonitor: ObservableObject {
     stop()
     monitoredURL = url.standardizedFileURL
     changeHandler = onChange
-    installSource()
+    installSource(reconnecting: false)
   }
 
   func stop() {
     source?.cancel()
     source = nil
+    retryTask?.cancel()
+    retryTask = nil
     monitoredURL = nil
     changeHandler = nil
     state = .stopped
   }
 
-  private func installSource() {
+  private func installSource(reconnecting: Bool) {
     guard let monitoredURL else { return }
     let descriptor = Darwin.open(monitoredURL.path, O_EVTONLY)
     guard descriptor >= 0 else {
-      let message = String(cString: strerror(errno))
-      state = .failed("External change monitoring is unavailable: \(message)")
+      let error = errno
+      if !reconnecting || error != ENOENT {
+        let message = String(cString: strerror(error))
+        state = .failed("External change monitoring is unavailable: \(message)")
+      }
+      scheduleRetry(after: .milliseconds(750))
       return
     }
+
+    retryTask?.cancel()
+    retryTask = nil
 
     let source = DispatchSource.makeFileSystemObjectSource(
       fileDescriptor: descriptor,
@@ -58,15 +68,14 @@ final class ExternalFileMonitor: ObservableObject {
 
     source.setEventHandler { [weak self, weak source] in
       let event = source?.data ?? []
-      Task { @MainActor [weak self] in
-        guard let self else { return }
+      Task { @MainActor [weak self, weak source] in
+        guard let self, let source, self.source === source else { return }
         changeHandler?()
 
         if event.contains(.delete) || event.contains(.rename) {
           self.source?.cancel()
           self.source = nil
-          try? await Task.sleep(for: .milliseconds(350))
-          self.installSource()
+          scheduleRetry(after: .milliseconds(350))
         }
       }
     }
@@ -74,5 +83,15 @@ final class ExternalFileMonitor: ObservableObject {
     self.source = source
     source.resume()
     state = .monitoring
+    if reconnecting { changeHandler?() }
+  }
+
+  private func scheduleRetry(after delay: Duration) {
+    retryTask?.cancel()
+    retryTask = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled else { return }
+      self?.installSource(reconnecting: true)
+    }
   }
 }

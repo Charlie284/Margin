@@ -28,7 +28,7 @@ struct MarkdownReader: View {
       .scrollContentBackground(.hidden)
       .background(Color(nsColor: .textBackgroundColor))
       .textSelection(.enabled)
-      .onChange(of: requestedScrollID) { _, identifier in
+      .onChange(of: requestedScrollID, initial: true) { _, identifier in
         guard let identifier else { return }
         withAnimation(.easeOut(duration: 0.22)) {
           proxy.scrollTo(identifier, anchor: .top)

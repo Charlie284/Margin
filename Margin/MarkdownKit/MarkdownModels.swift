@@ -1,5 +1,30 @@
 import Foundation
 
+struct MarkdownSourceLine {
+  let text: String
+  let range: NSRange
+
+  static func split(_ source: String) -> [Self] {
+    let text = source as NSString
+    var lines: [Self] = []
+    var location = 0
+    var contentsEnd = 0
+    while location < text.length {
+      var end = location
+      text.getLineStart(
+        nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0)
+      )
+      let range = NSRange(location: location, length: contentsEnd - location)
+      lines.append(Self(text: text.substring(with: range), range: range))
+      location = end
+    }
+    if contentsEnd < text.length {
+      lines.append(Self(text: "", range: NSRange(location: text.length, length: 0)))
+    }
+    return lines
+  }
+}
+
 struct ParsedMarkdownDocument: Equatable, Sendable {
   var blocks: [MarkdownBlock]
   var outline: [OutlineEntry]
@@ -8,7 +33,7 @@ struct ParsedMarkdownDocument: Equatable, Sendable {
   static let empty = ParsedMarkdownDocument(
     blocks: [],
     outline: [],
-    statistics: .init(words: 0, characters: 0, readingMinutes: 0)
+    statistics: .init(words: 0, characters: 0, lines: 0, readingMinutes: 0)
   )
 }
 
@@ -79,9 +104,10 @@ struct OutlineEntry: Equatable, Identifiable, Sendable {
 struct DocumentStatistics: Equatable, Sendable {
   let words: Int
   let characters: Int
+  let lines: Int
   let readingMinutes: Int
 
-  static func calculate(for source: String) -> DocumentStatistics {
+  static func calculate(for source: String, lineCount: Int? = nil) -> DocumentStatistics {
     let range = NSRange(location: 0, length: (source as NSString).length)
     let expression = try? NSRegularExpression(
       pattern: #"[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)?"#
@@ -92,6 +118,7 @@ struct DocumentStatistics: Equatable, Sendable {
     return DocumentStatistics(
       words: words,
       characters: source.count,
+      lines: lineCount ?? MarkdownSourceLine.split(source).count,
       readingMinutes: minutes
     )
   }
