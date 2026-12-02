@@ -162,7 +162,7 @@ struct WorkspaceIndex: Equatable {
         resolves(destination, from: candidate, to: target)
       }
         || wikiDestinations(in: candidate.content).contains { destination in
-          resolvesWiki(destination, from: candidate, to: target)
+          wikiTarget(destination, from: candidate.url)?.id == target.id
         }
     }
   }
@@ -246,35 +246,31 @@ struct WorkspaceIndex: Equatable {
     return resolved == target.url.standardizedFileURL
   }
 
-  private func resolvesWiki(
-    _ rawDestination: String,
-    from source: WorkspaceFile,
-    to target: WorkspaceFile
-  ) -> Bool {
+  func wikiTarget(_ rawDestination: String, from sourceURL: URL) -> WorkspaceFile? {
     var destination = rawDestination.components(separatedBy: "#").first ?? rawDestination
     destination = destination.removingPercentEncoding ?? destination
     destination = destination.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !destination.isEmpty else { return false }
+    guard !destination.isEmpty else { return nil }
 
+    let sourceFolder = sourceURL.standardizedFileURL.deletingLastPathComponent()
     if destination.contains("/") {
       if (destination as NSString).pathExtension.isEmpty { destination += ".md" }
       let resolved = URL(
         fileURLWithPath: destination,
-        relativeTo: source.url.deletingLastPathComponent()
+        relativeTo: sourceFolder
       ).standardizedFileURL
-      return resolved == target.url.standardizedFileURL
+      return files.first { $0.url.standardizedFileURL == resolved }
     }
 
     let stem = (destination as NSString).deletingPathExtension
-    guard
-      stem.caseInsensitiveCompare(target.url.deletingPathExtension().lastPathComponent)
-        == .orderedSame
-    else { return false }
     let matchingTargets = files.filter {
       $0.url.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(stem) == .orderedSame
     }
-    if matchingTargets.count == 1 { return true }
-    return source.url.deletingLastPathComponent() == target.url.deletingLastPathComponent()
+    if matchingTargets.count == 1 { return matchingTargets.first }
+    let localTargets = matchingTargets.filter {
+      $0.url.standardizedFileURL.deletingLastPathComponent() == sourceFolder
+    }
+    return localTargets.count == 1 ? localTargets.first : nil
   }
 
   private func excerpt(from line: String) -> String {

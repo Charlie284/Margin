@@ -234,6 +234,24 @@ struct DocumentView: View {
       requestedScrollID: requestedScrollID,
       isEditable: isEditable
     )
+    .environment(\.workspaceWikiLink) { destination in
+      guard let fileURL,
+        let target = workspace.index.wikiTarget(destination, from: fileURL)
+      else { return nil }
+      var link = URLComponents()
+      link.scheme = "margin-wiki"
+      link.queryItems = [.init(name: "path", value: target.id)]
+      return link.url
+    }
+    .environment(\.openURL, OpenURLAction { url in
+      guard url.scheme == "margin-wiki" else { return .systemAction }
+      guard let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+        .first(where: { $0.name == "path" })?.value,
+        let target = workspace.files.first(where: { $0.id == path })
+      else { return .discarded }
+      openWorkspaceFile(target)
+      return .handled
+    })
   }
 
   @ToolbarContentBuilder
