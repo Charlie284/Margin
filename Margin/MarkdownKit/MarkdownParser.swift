@@ -1,10 +1,7 @@
 import Foundation
 
 struct MarkdownParser {
-  private struct SourceLine {
-    let text: String
-    let range: NSRange
-  }
+  private typealias SourceLine = MarkdownSourceLine
 
   private enum ListStyle: Equatable {
     case unordered
@@ -19,7 +16,7 @@ struct MarkdownParser {
   }
 
   func parse(_ source: String) -> ParsedMarkdownDocument {
-    let lines = sourceLines(in: source)
+    let lines = SourceLine.split(source)
     var blocks: [MarkdownBlock] = []
     var outline: [OutlineEntry] = []
     var index = 0
@@ -144,21 +141,6 @@ struct MarkdownParser {
       outline: outline,
       statistics: .calculate(for: source)
     )
-  }
-
-  private func sourceLines(in source: String) -> [SourceLine] {
-    let components = source.components(separatedBy: "\n")
-    var location = 0
-
-    return components.map { component in
-      let lineLength = (component as NSString).length
-      let line = SourceLine(
-        text: component.trimmingCharacters(in: CharacterSet(charactersIn: "\r")),
-        range: NSRange(location: location, length: lineLength)
-      )
-      location += lineLength + 1
-      return line
-    }
   }
 
   private func heading(in line: String) -> (level: Int, text: String)? {

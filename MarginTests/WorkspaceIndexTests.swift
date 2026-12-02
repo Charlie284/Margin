@@ -65,6 +65,21 @@ final class WorkspaceIndexTests: XCTestCase {
     XCTAssertNotNil(index.searchContentResponse("/[invalid/").errorMessage)
   }
 
+  func testCRLFSearchLineMatchesReaderBlockOffset() throws {
+    let root = try makeWorkspace()
+    let content = "# 🐈\r\n\r\n## Needle\r\nBody\r\n"
+    let file = workspaceFile(root: root, path: "Windows.md", content: content)
+    let index = WorkspaceIndex(rootURL: root, files: [file])
+    let result = try XCTUnwrap(index.searchContent("/Needle$/").first)
+
+    XCTAssertEqual(result.line, 3)
+    XCTAssertEqual(result.excerpt, "## Needle")
+    let lines = MarkdownSourceLine.split(content)
+    let block = try XCTUnwrap(MarkdownParser().parse(content).blocks.dropFirst().first)
+    XCTAssertEqual(block.sourceRange, lines[result.line - 1].range)
+    XCTAssertEqual(block.sourceRange.location, ("# 🐈\r\n\r\n" as NSString).length)
+  }
+
   func testBacklinksResolveCanonicalPathsAndRejectAmbiguousWikiNames() throws {
     let root = try makeWorkspace()
     let target = workspaceFile(root: root, path: "docs/Architecture.md", content: "")

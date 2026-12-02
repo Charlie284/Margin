@@ -389,13 +389,12 @@ struct DocumentView: View {
   }
 
   private func navigateToLine(_ line: Int) {
-    let lines = document.text.components(separatedBy: "\n")
-    let boundedLine = min(max(1, line), max(1, lines.count))
-    let prefix = lines.prefix(boundedLine - 1).joined(separator: "\n")
-    let location = (prefix as NSString).length + (boundedLine > 1 ? 1 : 0)
+    let lines = MarkdownSourceLine.split(document.text)
+    guard !lines.isEmpty else { return }
+    let location = lines[min(max(1, line), lines.count) - 1].range.location
     guard
       let block = parsedDocument.blocks.first(where: {
-        location >= $0.sourceRange.location && location <= NSMaxRange($0.sourceRange)
+        location <= NSMaxRange($0.sourceRange)
       })
     else { return }
     mode = .read

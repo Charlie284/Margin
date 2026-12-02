@@ -1,5 +1,30 @@
 import Foundation
 
+struct MarkdownSourceLine {
+  let text: String
+  let range: NSRange
+
+  static func split(_ source: String) -> [Self] {
+    let text = source as NSString
+    var lines: [Self] = []
+    var location = 0
+    var contentsEnd = 0
+    while location < text.length {
+      var end = location
+      text.getLineStart(
+        nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0)
+      )
+      let range = NSRange(location: location, length: contentsEnd - location)
+      lines.append(Self(text: text.substring(with: range), range: range))
+      location = end
+    }
+    if contentsEnd < text.length {
+      lines.append(Self(text: "", range: NSRange(location: text.length, length: 0)))
+    }
+    return lines
+  }
+}
+
 struct ParsedMarkdownDocument: Equatable, Sendable {
   var blocks: [MarkdownBlock]
   var outline: [OutlineEntry]

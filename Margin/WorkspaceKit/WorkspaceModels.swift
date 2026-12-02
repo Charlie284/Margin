@@ -117,10 +117,11 @@ struct WorkspaceIndex: Equatable {
     for file in files {
       if Task.isCancelled { break }
       var matchesInFile = 0
-      let lines = file.content.components(separatedBy: .newlines)
+      let lines = MarkdownSourceLine.split(file.content)
 
-      for (offset, line) in lines.enumerated() {
+      for (offset, sourceLine) in lines.enumerated() {
         if Task.isCancelled { break }
+        let line = sourceLine.text
         let range = NSRange(location: 0, length: (line as NSString).length)
         let matches =
           if let regex {
