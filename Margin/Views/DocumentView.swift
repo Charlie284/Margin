@@ -14,6 +14,7 @@ struct DocumentView: View {
   @State private var quickOpenVisible = false
   @State private var workspaceSearchVisible = false
   @State private var requestedScrollID: String?
+  @State private var requestedEditorAction: Selector?
   @State private var openDocumentError: String?
   @State private var externalConflictContent: String?
   @State private var lastKnownDiskContent = ""
@@ -207,6 +208,7 @@ struct DocumentView: View {
 
         MarkdownEditor(
           text: $document.text,
+          requestedAction: $requestedEditorAction,
           isEditable: isEditable,
           baseURL: fileURL?.deletingLastPathComponent()
         )
@@ -324,10 +326,10 @@ struct DocumentView: View {
       exportPDF: { exportDocument(.pdf) },
       exportHTML: { exportDocument(.html) },
       copyHTML: copyRenderedHTML,
-      formatBold: { sendTextAction(#selector(MarginTextView.marginToggleBold(_:))) },
-      formatItalic: { sendTextAction(#selector(MarginTextView.marginToggleItalic(_:))) },
-      formatInlineCode: { sendTextAction(#selector(MarginTextView.marginToggleInlineCode(_:))) },
-      insertLink: { sendTextAction(#selector(MarginTextView.marginInsertLink(_:))) }
+      formatBold: { formatEditor(#selector(MarginTextView.marginToggleBold(_:))) },
+      formatItalic: { formatEditor(#selector(MarginTextView.marginToggleItalic(_:))) },
+      formatInlineCode: { formatEditor(#selector(MarginTextView.marginToggleInlineCode(_:))) },
+      insertLink: { formatEditor(#selector(MarginTextView.marginInsertLink(_:))) }
     )
   }
 
@@ -346,8 +348,10 @@ struct DocumentView: View {
         exportPDF: { exportDocument(.pdf) },
         exportHTML: { exportDocument(.html) },
         copyHTML: copyRenderedHTML,
-        formatBold: { focusEditorAndSend(#selector(MarginTextView.marginToggleBold(_:))) },
-        formatItalic: { focusEditorAndSend(#selector(MarginTextView.marginToggleItalic(_:))) }
+        formatBold: { formatEditor(#selector(MarginTextView.marginToggleBold(_:))) },
+        formatItalic: { formatEditor(#selector(MarginTextView.marginToggleItalic(_:))) },
+        formatInlineCode: { formatEditor(#selector(MarginTextView.marginToggleInlineCode(_:))) },
+        insertLink: { formatEditor(#selector(MarginTextView.marginInsertLink(_:))) }
       )
     )
   }
@@ -586,35 +590,10 @@ struct DocumentView: View {
     self.externalConflictContent = nil
   }
 
-  private func sendTextAction(_ selector: Selector) {
-    guard isEditable, mode == .write || mode == .split,
-      let editor = marginTextView()
-    else { return }
-    NSApp.sendAction(selector, to: editor, from: nil)
-  }
-
-  private func marginTextView() -> MarginTextView? {
-    guard let window = NSApp.keyWindow else { return nil }
-    if let editor = window.firstResponder as? MarginTextView { return editor }
-    func search(_ view: NSView) -> MarginTextView? {
-      if let view = view as? MarginTextView { return view }
-      for subview in view.subviews {
-        if let found = search(subview) { return found }
-      }
-      return nil
-    }
-    return window.contentView.flatMap(search)
-  }
-
-  private func focusEditorAndSend(_ selector: Selector) {
+  private func formatEditor(_ selector: Selector) {
     guard isEditable else { return }
     if mode == .read { mode = .write }
-    DispatchQueue.main.async {
-      if let editor = self.marginTextView() {
-        NSApp.keyWindow?.makeFirstResponder(editor)
-      }
-      self.sendTextAction(selector)
-    }
+    requestedEditorAction = selector
   }
 
   private var openDocumentErrorIsPresented: Binding<Bool> {

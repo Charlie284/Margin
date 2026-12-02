@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MarkdownEditor: NSViewRepresentable {
   @Binding var text: String
+  @Binding var requestedAction: Selector?
   var isEditable: Bool = true
   var baseURL: URL?
 
@@ -80,6 +81,15 @@ struct MarkdownEditor: NSViewRepresentable {
       )
       context.coordinator.isApplyingExternalValue = false
       context.coordinator.highlight(immediately: true)
+    }
+
+    if let action = requestedAction {
+      DispatchQueue.main.async { [weak textView] in
+        guard requestedAction == action, let textView, let window = textView.window else { return }
+        requestedAction = nil
+        window.makeFirstResponder(textView)
+        NSApp.sendAction(action, to: textView, from: nil)
+      }
     }
   }
 
