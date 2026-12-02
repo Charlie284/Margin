@@ -394,6 +394,8 @@ struct MarginCLI {
         .init(name: "path", value: request.url.path),
         request.bookmarkData.map { .init(name: "bookmark", value: $0.base64EncodedString()) },
       ].compactMap { $0 }
+    case .wiki:
+      throw MarginCLIError.invalidInput("Wiki links can only be opened from the workspace reader.")
     }
     components.queryItems?.append(.init(name: "request", value: requestID))
     guard let url = components.url else {

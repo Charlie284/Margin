@@ -76,6 +76,13 @@ final class DocumentServicesTests: XCTestCase {
       .workspace(WorkspaceAccessRequest(url: fileURL, bookmarkData: bookmarkData))
     )
     XCTAssertNil(MarginURLRoute(url: URL(string: "https://example.com")!))
+
+    readerComponents.host = "wiki"
+    readerComponents.queryItems?.append(.init(name: "source", value: "/tmp/Home.md"))
+    XCTAssertEqual(
+      MarginURLRoute(url: try XCTUnwrap(readerComponents.url)),
+      .wiki(source: URL(fileURLWithPath: "/tmp/Home.md"), target: fileURL)
+    )
   }
 
   func testMarkdownTextDecoderAcceptsUTF8AndUTF16() throws {

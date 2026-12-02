@@ -13,6 +13,7 @@ struct WorkspaceNavigationRequest: Equatable {
 enum MarginURLRoute: Equatable {
   case read(URL)
   case workspace(WorkspaceAccessRequest)
+  case wiki(source: URL, target: URL)
 
   init?(url: URL) {
     guard url.scheme == "margin",
@@ -23,6 +24,10 @@ enum MarginURLRoute: Equatable {
     let fileURL = URL(fileURLWithPath: path).standardizedFileURL
     switch components.host {
     case "read": self = .read(fileURL)
+    case "wiki":
+      guard let source = components.queryItems?.first(where: { $0.name == "source" })?.value
+      else { return nil }
+      self = .wiki(source: URL(fileURLWithPath: source).standardizedFileURL, target: fileURL)
     case "workspace":
       let encodedBookmark = components.queryItems?.first(where: { $0.name == "bookmark" })?.value
       self = .workspace(
@@ -59,6 +64,8 @@ final class MarginURLRouter {
       pendingReadPaths.insert(fileURL.path)
     case .workspace(let request):
       pendingWorkspaceRequest = request
+    case .wiki:
+      break
     }
     NotificationCenter.default.post(name: .marginURLRoute, object: route)
     if let requestID {

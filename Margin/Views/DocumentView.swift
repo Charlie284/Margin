@@ -181,6 +181,11 @@ struct DocumentView: View {
       if fileURL?.standardizedFileURL == url.standardizedFileURL { mode = .read }
     case .workspace(let request):
       workspace.open(request)
+    case .wiki(let source, let target):
+      guard source == fileURL?.standardizedFileURL,
+        let file = workspace.files.first(where: { $0.id == target.path })
+      else { return }
+      openWorkspaceFile(file)
     }
   }
 
@@ -241,17 +246,17 @@ struct DocumentView: View {
         let target = workspace.index.wikiTarget(destination, from: fileURL)
       else { return nil }
       var link = URLComponents()
-      link.scheme = "margin-wiki"
-      link.queryItems = [.init(name: "path", value: target.id)]
+      link.scheme = "margin"
+      link.host = "wiki"
+      link.queryItems = [
+        .init(name: "path", value: target.id),
+        .init(name: "source", value: fileURL.standardizedFileURL.path),
+      ]
       return link.url
     }
     .environment(\.openURL, OpenURLAction { url in
-      guard url.scheme == "margin-wiki" else { return .systemAction }
-      guard let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-        .first(where: { $0.name == "path" })?.value,
-        let target = workspace.files.first(where: { $0.id == path })
-      else { return .discarded }
-      openWorkspaceFile(target)
+      guard let route = MarginURLRoute(url: url), case .wiki = route else { return .systemAction }
+      apply(route)
       return .handled
     })
   }
