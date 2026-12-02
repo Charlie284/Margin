@@ -25,7 +25,11 @@ final class DocumentServicesTests: XCTestCase {
         reattached.fulfill()
       } else {
         XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
-        XCTAssertNoThrow(try Data("replacement".utf8).write(to: original))
+        do {
+          try Data("replacement".utf8).write(to: original)
+        } catch {
+          XCTFail("Couldn’t write the replacement: \(error)")
+        }
         wroteReplacement = true
       }
     }
