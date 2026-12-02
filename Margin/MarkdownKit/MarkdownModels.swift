@@ -33,7 +33,7 @@ struct ParsedMarkdownDocument: Equatable, Sendable {
   static let empty = ParsedMarkdownDocument(
     blocks: [],
     outline: [],
-    statistics: .init(words: 0, characters: 0, readingMinutes: 0)
+    statistics: .init(words: 0, characters: 0, lines: 0, readingMinutes: 0)
   )
 }
 
@@ -104,9 +104,10 @@ struct OutlineEntry: Equatable, Identifiable, Sendable {
 struct DocumentStatistics: Equatable, Sendable {
   let words: Int
   let characters: Int
+  let lines: Int
   let readingMinutes: Int
 
-  static func calculate(for source: String) -> DocumentStatistics {
+  static func calculate(for source: String, lineCount: Int? = nil) -> DocumentStatistics {
     let range = NSRange(location: 0, length: (source as NSString).length)
     let expression = try? NSRegularExpression(
       pattern: #"[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)?"#
@@ -117,6 +118,7 @@ struct DocumentStatistics: Equatable, Sendable {
     return DocumentStatistics(
       words: words,
       characters: source.count,
+      lines: lineCount ?? MarkdownSourceLine.split(source).count,
       readingMinutes: minutes
     )
   }

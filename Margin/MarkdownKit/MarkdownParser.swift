@@ -139,7 +139,7 @@ struct MarkdownParser {
     return ParsedMarkdownDocument(
       blocks: blocks,
       outline: outline,
-      statistics: .calculate(for: source)
+      statistics: .calculate(for: source, lineCount: lines.count)
     )
   }
 

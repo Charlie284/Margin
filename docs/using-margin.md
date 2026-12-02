@@ -18,7 +18,8 @@ the View menu, or the command palette.
 
 The sidebar (**⌘\\**) shows the document outline, generated from the headings in the file, and
 the workspace file list when a folder is open. The inspector (**⌥⌘I**) shows document statistics
-(word, character, and line counts) and document options.
+(word, character, and line counts), an outline, backlinks under **Linked From**, and document
+options.
 
 ## Command palette
 
@@ -60,7 +61,7 @@ Inside a workspace:
 - **Search Workspace** (⇧⌘F) searches file contents, case- and diacritic-insensitive. Wrap a
   query in slashes — `/foo(bar|baz)/` — to use a regular expression. Results show file and line
   and open the document at that line.
-- **Backlinks** in the sidebar list the workspace files that link to the open document, whether
+- **Backlinks** in the inspector list the workspace files that link to the open document, whether
   by a normal Markdown link or a `[[wiki-style link]]`.
 - **Spotlight** indexes workspace documents so they appear in Finder and Spotlight searches.
 
