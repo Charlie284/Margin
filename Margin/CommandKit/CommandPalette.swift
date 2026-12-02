@@ -168,8 +168,8 @@ struct CommandPalette: View {
       .padding(.top, 82)
     }
     .onAppear {
-      searchIsFocused = true
       selectedIndex = 0
+      DispatchQueue.main.async { searchIsFocused = true }
     }
     .onChange(of: query) { _, _ in selectedIndex = 0 }
     .onKeyPress(.downArrow) {
