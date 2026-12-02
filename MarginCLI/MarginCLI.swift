@@ -189,7 +189,9 @@ struct MarginCLI {
       return
     }
     if arguments == ["--version"] {
-      print("margin \(applicationVersion ?? "development")")
+      let version = applicationBundle()?.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+        as? String
+      print("margin \(version ?? "development")")
       return
     }
     if arguments.first == "export" {
@@ -218,7 +220,9 @@ struct MarginCLI {
       throw MarginCLIError.invalidInput("No file or folder exists at \(inputURL.path)")
     }
 
-    let applicationURL = try locateApplication()
+    guard let applicationURL = applicationBundle()?.bundleURL else {
+      throw MarginCLIError.applicationNotFound
+    }
     if isDirectory.boolValue {
       try await launch(applicationURL)
       let bookmarkData = try? inputURL.bookmarkData(
@@ -313,47 +317,41 @@ struct MarginCLI {
     }
   }
 
-  private static var applicationVersion: String? {
-    let executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
-    var candidates = [URL]()
-    if let enclosingApplicationURL = enclosingApplicationURL(for: executableURL) {
-      candidates.append(enclosingApplicationURL)
-    }
-    candidates.append(
-      executableURL.deletingLastPathComponent().appendingPathComponent("Margin.app")
-    )
-    if let installed = NSWorkspace.shared.urlForApplication(
-      withBundleIdentifier: "com.marginapp.Margin")
+  private static func applicationBundle() -> Bundle? {
+    if let configuredPath = ProcessInfo.processInfo.environment["MARGIN_APP_PATH"],
+      let bundle = marginBundle(at: URL(fileURLWithPath: configuredPath))
     {
-      candidates.append(installed)
-    }
-    return candidates.lazy.compactMap { Bundle(url: $0) }.compactMap {
-      $0.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-    }.first
-  }
-
-  private static func locateApplication() throws -> URL {
-    if let configuredPath = ProcessInfo.processInfo.environment["MARGIN_APP_PATH"] {
-      let url = URL(fileURLWithPath: configuredPath)
-      if FileManager.default.fileExists(atPath: url.path) { return url }
+      return bundle
     }
 
     let executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
     if let embeddedCandidate = enclosingApplicationURL(for: executableURL),
-      FileManager.default.fileExists(atPath: embeddedCandidate.path)
+      let bundle = marginBundle(at: embeddedCandidate)
     {
-      return embeddedCandidate
+      return bundle
     }
 
     let siblingCandidate = executableURL.deletingLastPathComponent().appendingPathComponent(
       "Margin.app")
-    if FileManager.default.fileExists(atPath: siblingCandidate.path) { return siblingCandidate }
+    if let bundle = marginBundle(at: siblingCandidate) { return bundle }
     if let installed = NSWorkspace.shared.urlForApplication(
       withBundleIdentifier: "com.marginapp.Margin")
     {
-      return installed
+      return marginBundle(at: installed)
     }
-    throw MarginCLIError.applicationNotFound
+    return nil
+  }
+
+  private static func marginBundle(at url: URL) -> Bundle? {
+    let resolved = url.resolvingSymlinksInPath()
+    guard resolved.pathExtension.lowercased() == "app",
+      let bundle = Bundle(url: resolved),
+      bundle.bundleIdentifier == "com.marginapp.Margin",
+      bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL",
+      let executable = bundle.executableURL,
+      FileManager.default.isExecutableFile(atPath: executable.path)
+    else { return nil }
+    return bundle
   }
 
   private static func enclosingApplicationURL(for executableURL: URL) -> URL? {

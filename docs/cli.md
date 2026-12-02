@@ -55,13 +55,14 @@ are not fetched.
 
 The CLI needs a Margin.app to open routes in. It looks, in order:
 
-1. the path in the `MARGIN_APP_PATH` environment variable, if set and valid,
+1. the path in the `MARGIN_APP_PATH` environment variable, if it points to a valid Margin.app
+   bundle,
 2. an enclosing `*.app` bundle around the `margin` executable (the embedded install),
 3. a `Margin.app` next to the executable,
 4. any installed app with bundle identifier `com.marginapp.Margin`.
 
-If none exists it fails with a message telling you to install the CLI from Margin or set
-`MARGIN_APP_PATH`.
+If none exists, opening a file or folder fails with a message telling you to install the CLI
+from Margin or set `MARGIN_APP_PATH`. In that case `--version` prints `margin development`.
 
 ## Inter-process protocol
 
