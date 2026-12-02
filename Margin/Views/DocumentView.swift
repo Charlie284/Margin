@@ -535,7 +535,17 @@ struct DocumentView: View {
     {
       document.fileModificationDate = modified
     }
-    document.save(nil)
+    document.save(
+      to: fileURL,
+      ofType: document.fileType ?? UTType.marginMarkdown.identifier,
+      for: .saveOperation
+    ) { error in
+      if let error {
+        openDocumentError = "Margin couldn’t save your changes: \(error.localizedDescription)"
+      } else {
+        workspace.refresh()
+      }
+    }
   }
 
   private func reloadExternalContent() {

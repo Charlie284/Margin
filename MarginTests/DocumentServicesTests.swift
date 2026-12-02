@@ -7,6 +7,36 @@ import XCTest
 
 final class DocumentServicesTests: XCTestCase {
   @MainActor
+  func testExternalMonitorReportsReplacementAfterReattaching() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let original = folder.appendingPathComponent("Note.md")
+    let moved = folder.appendingPathComponent("Moved.md")
+    try Data("original".utf8).write(to: original)
+
+    let monitor = ExternalFileMonitor()
+    defer { monitor.stop() }
+    let reattached = expectation(description: "monitor reports the replacement")
+    var wroteReplacement = false
+    monitor.start(url: original) {
+      if wroteReplacement {
+        XCTAssertEqual(try? String(contentsOf: original, encoding: .utf8), "replacement")
+        reattached.fulfill()
+      } else {
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertNoThrow(try Data("replacement".utf8).write(to: original))
+        wroteReplacement = true
+      }
+    }
+    XCTAssertEqual(monitor.state, .monitoring)
+    try FileManager.default.moveItem(at: original, to: moved)
+
+    await fulfillment(of: [reattached], timeout: 3)
+    XCTAssertEqual(monitor.state, .monitoring)
+  }
+
+  @MainActor
   func testApplicationDelegateForwardsCustomRoutes() throws {
     let fileURL = URL(fileURLWithPath: "/tmp/Reader route.md")
     var components = URLComponents()
